@@ -125,11 +125,16 @@ target_precompile_headers(omasnap REUSE_FROM omasnap_core)
 
 enable_testing()
 file(GLOB omasnap_test_sources CONFIGURE_DEPENDS tests/*.cpp tests/*.hpp)
+list(REMOVE_ITEM omasnap_test_sources ${CMAKE_CURRENT_SOURCE_DIR}/tests/stitch-memory.cpp)
 add_executable(omasnap_tests ${omasnap_test_sources})
 target_link_libraries(omasnap_tests PRIVATE omasnap_core Qt6::Test)
 target_precompile_headers(omasnap_tests REUSE_FROM omasnap_core)
 add_test(NAME omasnap_tests COMMAND omasnap_tests)
 set_tests_properties(omasnap_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+add_executable(stitch_memory_test tests/stitch-memory.cpp)
+target_link_libraries(stitch_memory_test PRIVATE omasnap_core)
+add_test(NAME stitch_memory_test COMMAND stitch_memory_test)
 
 # Static analysis with the checks in .clang-tidy, where any finding fails.
 # Qt adds a GCC-only flag that clang rejects, so it is dropped for the analysis.

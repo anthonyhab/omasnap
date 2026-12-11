@@ -692,21 +692,23 @@ QImage StitchAccumulator::finish(QString &error) {
     }
   }
 
+  const int totalWidth = width_ + (axis_ == Axis::Horizontal ? totalDelta_ : 0);
+  const int totalHeight = height_ + (axis_ == Axis::Vertical ? totalDelta_ : 0);
+  QImage image(totalWidth, totalHeight, QImage::Format_RGBA8888);
+  if (image.isNull()) {
+    error = QStringLiteral("could not allocate the stitched image (%1x%2)")
+                .arg(totalWidth)
+                .arg(totalHeight);
+    return {};
+  }
+
   if (axis_ == Axis::Vertical) {
     const int contentBottom = height_ - trailing;
-    const int totalHeight = height_ + totalDelta_;
     const int rowBytes = width_ * 4;
     // Rows go straight into the image. Assembling into a vector first and
     // copying would hold the finished image twice, which is the difference
     // between fitting and being OOM-killed on a very long capture. A reverse
     // capture is emitted back-to-front rather than reversed afterwards.
-    QImage image(width_, totalHeight, QImage::Format_RGBA8888);
-    if (image.isNull()) {
-      error = QStringLiteral("could not allocate the stitched image (%1x%2)")
-                  .arg(width_)
-                  .arg(totalHeight);
-      return {};
-    }
     const bool reverse = direction_ == Direction::Reverse;
     int row = 0;
     const auto emitRows = [&](const std::vector<std::uint8_t> &source,
@@ -740,8 +742,6 @@ QImage StitchAccumulator::finish(QString &error) {
 
   // Horizontal.
   const int contentRight = width_ - trailing;
-  const int totalWidth = width_ + totalDelta_;
-  QImage image(totalWidth, height_, QImage::Format_RGBA8888);
   for (int y = 0; y < height_; ++y) {
     std::uint8_t *dst = image.scanLine(y);
     std::size_t cursor = 0;
