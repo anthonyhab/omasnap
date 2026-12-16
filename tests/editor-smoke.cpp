@@ -1016,6 +1016,13 @@ bool runShortcutGuideSmoke(QApplication &application, QString &error) {
       return false;
     }
     auto *guide = editor.findChild<ShortcutGuide *>();
+    // The card is opt-in: open it, and close it again below so the opt-in
+    // checks that follow start from the default.
+    QTest::keyClick(&editor, Qt::Key_Question, Qt::ShiftModifier);
+    if (!guide || !QTest::qWaitFor([&] { return guide->isVisible(); })) {
+      error = QStringLiteral("Question mark did not open the shortcut card");
+      return false;
+    }
     QTest::mousePress(&editor, Qt::LeftButton, Qt::AltModifier, {400, 300});
     QTest::mouseMove(&editor, {60, 760}, 20);
     editor.repaint();
@@ -1027,6 +1034,8 @@ bool runShortcutGuideSmoke(QApplication &application, QString &error) {
       error = QStringLiteral("Shortcut card covered the selection being drawn");
       return false;
     }
+    QTest::keyClick(&editor, Qt::Key_Question, Qt::ShiftModifier);
+    application.processEvents();
     editor.close();
   }
 
@@ -1043,9 +1052,34 @@ bool runShortcutGuideSmoke(QApplication &application, QString &error) {
       return false;
     }
     auto *guide = editor.findChild<ShortcutGuide *>();
-    if (!guide || !guide->isVisible() || !guide->expanded()) {
-      error = QStringLiteral("Shortcut guide did not open by default");
+    if (!guide || guide->isVisible() || guide->expanded()) {
+      error = QStringLiteral("Shortcut guide opened without being asked for");
       return false;
+    }
+    const QString shownMarker =
+        QDir(QStandardPaths::writableLocation(QStandardPaths::StateLocation))
+            .filePath(QStringLiteral("shortcuts-shown"));
+    QTest::keyClick(&editor, Qt::Key_Question, Qt::ShiftModifier);
+    if (!guide->expanded() || !QTest::qWaitFor([&] { return guide->isVisible(); }) ||
+        !QTest::qWaitFor([&] { return QFile::exists(shownMarker); })) {
+      error = QStringLiteral("Question mark did not open the shortcut card");
+      return false;
+    }
+    {
+      CaptureEditor next(capture, mode);
+      next.setSuppressSnapshots(true);
+      next.resize(1200, 800);
+      next.show();
+      if (!QTest::qWaitForWindowExposed(&next)) {
+        error = QStringLiteral("Second shortcut guide window was not exposed");
+        return false;
+      }
+      auto *nextGuide = next.findChild<ShortcutGuide *>();
+      if (!nextGuide || !nextGuide->expanded() || !nextGuide->isVisible()) {
+        error = QStringLiteral("An opened shortcut card was not remembered");
+        return false;
+      }
+      next.close();
     }
     const QPoint local(5, 18);
     const QImage card = guide->grab().toImage();
@@ -1077,32 +1111,13 @@ bool runShortcutGuideSmoke(QApplication &application, QString &error) {
       error = QStringLiteral("Hiding the shortcut card changed the toolbar");
       return false;
     }
-    const QString hiddenMarker =
-        QDir(QStandardPaths::writableLocation(QStandardPaths::StateLocation))
-            .filePath(QStringLiteral("shortcuts-hidden"));
-    if (!QTest::qWaitFor([&] { return QFile::exists(hiddenMarker); })) {
+    if (!QTest::qWaitFor([&] { return !QFile::exists(shownMarker); })) {
       error = QStringLiteral("Closing the shortcut card was not remembered");
       return false;
     }
-    {
-      CaptureEditor next(capture, mode);
-      next.setSuppressSnapshots(true);
-      next.resize(1200, 800);
-      next.show();
-      if (!QTest::qWaitForWindowExposed(&next)) {
-        error = QStringLiteral("Second shortcut guide window was not exposed");
-        return false;
-      }
-      auto *nextGuide = next.findChild<ShortcutGuide *>();
-      if (!nextGuide || nextGuide->expanded() || nextGuide->isVisible()) {
-        error = QStringLiteral("A closed shortcut card reopened on the next capture");
-        return false;
-      }
-      next.close();
-    }
     QTest::keyClick(&editor, Qt::Key_Question, Qt::ShiftModifier);
     if (!guide->expanded() || !QTest::qWaitFor([&] { return guide->isVisible(); }) ||
-        !QTest::qWaitFor([&] { return !QFile::exists(hiddenMarker); })) {
+        !QTest::qWaitFor([&] { return QFile::exists(shownMarker); })) {
       error = QStringLiteral("Question mark did not bring the shortcut card back");
       return false;
     }
@@ -1114,7 +1129,7 @@ bool runShortcutGuideSmoke(QApplication &application, QString &error) {
     }
     QTest::keyClick(&editor, Qt::Key_Question, Qt::ShiftModifier);
     if (!QTest::qWaitFor([&] { return guide->isVisible(); }) ||
-        !QTest::qWaitFor([&] { return !QFile::exists(hiddenMarker); })) {
+        !QTest::qWaitFor([&] { return QFile::exists(shownMarker); })) {
       error = QStringLiteral("Question mark did not reopen a card closed from its header");
       return false;
     }
@@ -1153,22 +1168,13 @@ bool runShortcutGuideSmoke(QApplication &application, QString &error) {
         return false;
       }
     }
+    // Leave the card closed, as it starts, for the next mode and later tests.
+    guide->setExpanded(false);
     editor.close();
+    finishSavingStateMarkers();
   }
   return true;
 }
-
-// Canvas tests keep the reference card collapsed, as a user can, so its
-// deliberate overlap does not conceal the annotation pixels being tested.
-class CollapseShortcutGuides final : public QObject {
-  bool eventFilter(QObject *watched, QEvent *event) override {
-    if (event->type() == QEvent::Show) {
-      if (auto *guide = qobject_cast<ShortcutGuide *>(watched))
-        guide->setExpanded(false);
-    }
-    return QObject::eventFilter(watched, event);
-  }
-};
 
 bool runTextBandDetectionCheck(QString &error) {
   for (const qreal scale : {1.0, 2.0}) {
@@ -12713,6 +12719,9 @@ int main(int argc, char **argv) {
   if (!smokeState.isValid())
     return 18;
   qputenv("XDG_STATE_HOME", smokeState.path().toUtf8());
+  // The recents shelf is opt-in; the shelf tests run with it opted into.
+  setStateMarker(QStringLiteral("recents-shown"), true);
+  finishSavingStateMarkers();
   // Outputs notify through omarchy-notification-send. Answer those with a
   // no-op so a run on a desktop does not post notifications for temporary
   // PNGs that are gone before the daemon loads them.
@@ -12782,8 +12791,6 @@ int main(int argc, char **argv) {
     qWarning().noquote() << snapshotError;
     return 216;
   }
-  CollapseShortcutGuides collapseGuides;
-  application.installEventFilter(&collapseGuides);
   if (!runScrollFocusSmoke(snapshotError)) {
     qWarning().noquote() << snapshotError;
     return 224;
