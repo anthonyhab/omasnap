@@ -2867,6 +2867,62 @@ bool runPostCaptureChecks(QString &error, bool autosave) {
       }
     }
   }
+  // Copy from the editor also saves while autosave is on, so an edited shot
+  // is not left only on the clipboard; an explicit --copy never saves.
+  for (const bool fromEditor : {true, false}) {
+    const QDir savedDirectory(directory.filePath(QStringLiteral("saved")));
+    const auto savedFiles = [&] {
+      return savedDirectory.entryList({QStringLiteral("*.png")}, QDir::Files);
+    };
+    const QStringList before = savedFiles();
+    CaptureEditor editor(capture, fromEditor ? Mode::File : Mode::Region,
+                         fromEditor ? QuickOutputMode::None : QuickOutputMode::Copy);
+    editor.setSuppressSnapshots(true);
+    QString pin;
+    editor.setProcessLauncherForTest([&](const QString &program,
+                                         const QStringList &args) {
+      if (program != QStringLiteral("omarchy-notification-send"))
+        pin = args.last();
+      return true;
+    });
+    editor.resize(800, 600);
+    editor.show();
+    if (fromEditor) {
+      QTest::keyClick(&editor, Qt::Key_C, Qt::ControlModifier);
+    } else {
+      QTest::mousePress(&editor, Qt::LeftButton, Qt::NoModifier, {100, 100});
+      QTest::mouseMove(&editor, {400, 300});
+      QTest::mouseRelease(&editor, Qt::LeftButton, Qt::NoModifier, {400, 300});
+    }
+    const QImage expected = editor.renderCurrentOutput();
+    editor.waitForExport();
+    const auto removePin = qScopeGuard([&] {
+      if (!pin.isEmpty()) {
+        QFile::remove(pin);
+        QFile::remove(operationLogPath(pin));
+        QFile::remove(PinSnapshotFile::thumbnailPath(pin));
+      }
+    });
+    QStringList added = savedFiles();
+    for (const QString &name : before)
+      added.removeOne(name);
+    const auto removeSaved = qScopeGuard([&] {
+      for (const QString &name : added)
+        QFile::remove(savedDirectory.filePath(name));
+    });
+    const bool shouldSave = fromEditor && autosave;
+    if (QImage(clipboard).convertToFormat(expected.format()) != expected ||
+        added.size() != (shouldSave ? 1 : 0) ||
+        (shouldSave &&
+         QImage(savedDirectory.filePath(added.constFirst()))
+                 .convertToFormat(expected.format()) != expected)) {
+      error = QStringLiteral("%1 copy with autosave %2 saved %3 files")
+                  .arg(fromEditor ? QStringLiteral("Editor") : QStringLiteral("Quick"),
+                       autosave ? QStringLiteral("on") : QStringLiteral("off"))
+                  .arg(added.size());
+      return false;
+    }
+  }
   // Both picker shortcuts keep every capture kind in the editor without
   // copying or launching a preview. Holding the key must not toggle it off.
   for (const Qt::Key key : {Qt::Key_E, Qt::Key_A}) {

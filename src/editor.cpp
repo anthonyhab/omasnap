@@ -4779,7 +4779,11 @@ void CaptureEditor::finish(OutputMode mode) {
           qWarning().noquote() << recoveryError;
       }
     });
-    const bool autosave = mode == OutputMode::CopyAndPreview &&
+    // Autosave keeps every capture on disk: a fresh capture's copy, and Copy
+    // from the editor (savedPreview), which would otherwise leave an edited
+    // shot only on the clipboard. An explicit --copy stays clipboard-only.
+    const bool autosave = (mode == OutputMode::CopyAndPreview ||
+                           (mode == OutputMode::Copy && savedPreview)) &&
                           loadOutputConfig(defaultConfigPath()).autosave;
     if (mode == OutputMode::CopyAndPreview && !autosave) {
       pendingClipboardCopy.waitForFinished();

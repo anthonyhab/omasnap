@@ -226,7 +226,8 @@ The editor then controls whether the result is copied, saved, or both.
 Fresh captures automatically save as well as copying to the clipboard and
 showing a preview. Set `[output] autosave = false` to opt out. Preview expiry leaves the saved PNG intact. Explicit
 `--copy` remains copy-only; annotation before output still waits for your chosen
-Copy or Save action.
+Copy or Save action. With autosave on, the editor's Copy saves too, so an edited
+capture is never left only on the clipboard.
 
 Quick output skips the preview as well as the annotation editor. Add `--copy` to copy
 only, `--save` to save only, or both flags to copy and save. Region and window captures output after selection;
@@ -508,7 +509,7 @@ region after changing the display layout.
 | `Alt+D` | Duplicate selected layer (offset down-left, or away from a nearby edge); the copy becomes the selection |
 | `Ctrl+Z` | Undo |
 | `Ctrl+Shift+Z`, `Ctrl+Y` | Redo |
-| `Ctrl+C` | Copy PNG only |
+| `Ctrl+C` | Copy PNG (also saves it unless `autosave = false`) |
 | `Ctrl+S` | Save PNG only |
 | `Ctrl+Shift+S` | Save As: choose a PNG destination (`.png` is added when omitted; other formats are rejected) |
 | `Enter` | Copy and save (with a text layer selected: edit it) |
